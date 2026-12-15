@@ -75,3 +75,68 @@ A leitura das migrações `0000` a `0003` encontrou pontos que precisam ser corr
 6. **Storage:** as políticas de `storage.objects` definem leitura ampla para fotos e escrita por admin ou pelo usuário na própria pasta. Confirmar a criação/configuração do bucket `fotos-jogadores`, sua visibilidade real e se os caminhos gerados pelo frontend sempre começam pelo UID correto.
 
 Esses achados são uma revisão estática do SQL, não uma auditoria formal. Nenhuma dessas migrações foi aplicada no Supabase independente.
+
+
+## Revisão aprofundada do código de autenticação (snapshot importado)
+
+Arquivos conferidos diretamente no snapshot:
+- `src/integrations/lovable/index.ts`
+- `src/integrations/supabase/client.ts`
+- `src/integrations/supabase/client.server.ts`
+- `src/integrations/supabase/auth-attacher.ts`
+- `src/integrations/supabase/auth-middleware.ts`
+- `src/integrations/supabase/previewAuthStorage.ts`
+- `src/routes/auth.tsx`
+- `src/hooks/use-auth.ts`
+- `src/routes/_authenticated/route.tsx`
+- `src/start.ts`
+- `src/server.ts`
+- `package.json`
+
+### O que o código faz hoje
+
+- A tela `/auth` chama `lovable.auth.signInWithOAuth` tanto para Google quanto para Lovable. O login Google também passa pelo serviço de autenticação Lovable.
+- `use-auth.ts` e a rota protegida `/_authenticated` chamam `registrar_acesso()`; assim, a regra de primeira conta admin está no caminho normal de login, não apenas na tela de autenticação.
+- `start.ts` registra `attachSupabaseAuth` como middleware global de funções. Ele obtém a sessão do navegador e injeta um Bearer token nos pedidos de server functions.
+- `auth-middleware.ts` espera o cabeçalho Authorization e valida o JWT com `getClaims()`. Essa arquitetura é baseada em Bearer token, não em cookie SSR.
+- `client.ts` usa `createClient` de `@supabase/supabase-js` com armazenamento customizado que conversa com o preview/editor Lovable. O arquivo contém tratamento de URLs e variáveis específicas da infraestrutura Lovable.
+- `client.server.ts` cria cliente com service-role e ignora RLS. Deve continuar estritamente servidor-only; o uso precisa ser auditado e reduzido ao mínimo.
+- `/_authenticated/route.tsx` desativa SSR (`ssr: false`) porque a sessão é mantida no navegador. Migrar para cookies permite reavaliar essa limitação.
+
+### Arquitetura de destino para TanStack Start
+
+A documentação oficial atual do Supabase para TanStack Start recomenda `@supabase/ssr` e dois clientes:
+- browser: `createBrowserClient`, usando `VITE_SUPABASE_URL` e `VITE_SUPABASE_PUBLISHABLE_KEY`;
+- servidor: `createServerClient` por requisição, usando os cookies recebidos e gravando atualizações com `getCookies`, `setCookie` e `setResponseHeader` de `@tanstack/react-start/server`.
+
+O servidor nunca deve compartilhar uma instância autenticada entre requisições. A função que protege dados deve validar a sessão do cookie com `getClaims()` ou `getUser()` no servidor. Não confiar em `getSession()` como validação de identidade no servidor nem em `user_metadata` para autorização. RLS continua sendo a barreira final no banco.
+
+### Arquivos que exigem mudança coordenada
+
+1. `package.json` e `bun.lock`: adicionar `@supabase/ssr` com versão fixada e lockfile regenerado pelo Bun.
+2. `src/integrations/supabase/client.ts`: substituir cliente atual/broker por cliente browser SSR.
+3. Novo cliente servidor por requisição usando cookies do TanStack Start.
+4. `src/integrations/lovable/index.ts`: retirar a integração Lovable após a nova rota OAuth estar pronta.
+5. `src/routes/auth.tsx`: chamar `supabase.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } })`; remover login Lovable.
+6. Nova rota callback OAuth para `exchangeCodeForSession`.
+7. `src/hooks/use-auth.ts`: obter estado de sessão Supabase e papel do usuário sem executar autoelevação.
+8. `src/routes/_authenticated/route.tsx`: proteger via sessão validada no servidor; reavaliar `ssr: false`.
+9. `src/start.ts`, `auth-attacher.ts` e `auth-middleware.ts`: remover a dependência de injeção Bearer do navegador e validar a sessão de cookie por requisição nas funções protegidas.
+10. Remover `previewAuthStorage.ts` e dependência `@lovable.dev/cloud-auth-js` apenas depois de nenhuma referência permanecer.
+
+### Dependências externas e teste
+
+O projeto atualmente tem `@supabase/supabase-js` em `package.json`, mas não declara `@supabase/ssr`. Não é correto editar somente o `package.json`: o `bun.lock` deve ser regenerado com a versão efetivamente instalada. Este ambiente não executa o Bun nem o build do projeto, então a implementação de código não foi iniciada para evitar deixar lockfile inconsistente ou afirmar testes que não foram executados.
+
+## Verificação atual do projeto Supabase independente
+
+Consulta de leitura realizada em 15/12/2026:
+- Projeto `racha-do-amanhecer-prod`, região `sa-east-1`, status `ACTIVE_HEALTHY`, PostgreSQL 17.12.
+- Schema `public`: nenhuma tabela criada.
+- Advisors de segurança e performance: nenhum alerta retornado no banco vazio.
+
+A ausência de alertas no banco vazio não valida as migrações que ainda não foram aplicadas. É necessário executar os advisors novamente após a criação do schema.
+
+## Referência técnica atual
+
+O guia oficial Supabase para TanStack Start confirma o uso de `@supabase/ssr`, `createBrowserClient` e `createServerClient` com cookies. A arquitetura descrita acima segue esse quickstart e as orientações de SSR atuais.
