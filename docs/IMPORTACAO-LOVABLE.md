@@ -8,7 +8,7 @@
 
 ## Segurança e escopo
 
-Este snapshot foi copiado do repositório interno do projeto Lovable. O arquivo .env foi deliberadamente excluído e .gitignore foi ajustado para ignorar arquivos de ambiente. Não incluir chaves de serviço, tokens, credenciais ou segredos no Git.
+Este snapshot foi copiado do repositório interno do projeto Lovable. Os 127 arquivos não binários (exceto .env) foram transferidos. O arquivo .env foi deliberadamente excluído e .gitignore foi ajustado para ignorar arquivos de ambiente. O binário public/favicon.png não foi transferido pela ferramenta de leitura de texto e precisa ser adicionado separadamente. Não incluir chaves de serviço, tokens, credenciais ou segredos no Git.
 
 Arquivos binários e ativos gerenciados fora do repositório Git do projeto Lovable podem exigir exportação separada. A importação deve ser validada comparando a lista completa de arquivos da origem com a árvore desta branch.
 
@@ -22,7 +22,7 @@ O código de origem contém integração com @lovable.dev/cloud-auth-js e armaze
 
 ## Próximas etapas
 
-1. Completar e auditar a cópia de todos os arquivos de texto e ativos necessários.
+1. Adicionar o arquivo binário public/favicon.png e conferir o logo/ativos gerenciados pelo Lovable.
 2. Instalar dependências e executar lint, testes e build.
 3. Revisar variáveis de ambiente e remover dependências exclusivas do Lovable.
 4. Preparar o schema e políticas RLS no Supabase independente, após revisão.
