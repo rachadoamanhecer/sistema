@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1797000570898,
+      "tag": "0000_racha_do_amanhecer_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797159853563,
+      "tag": "0001_jogadores_foto_e_dados",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797159918571,
+      "tag": "0002_jogador_faz_proprio_cadastro",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797295343895,
+      "tag": "0003_telefone_e_financeiro",
+      "breakpoints": true
+    }
+  ]
+}
