@@ -1,0 +1,63 @@
+# Plano de migração da autenticação para Supabase Auth
+
+## Objetivo
+
+Desacoplar o sistema Racha do Amanhecer do Lovable Cloud e usar o projeto Supabase independente `suydunqzdmtagnsovyyy` (região `sa-east-1`), sem alterar o projeto original do Lovable.
+
+## Diagnóstico do código atual
+
+- `src/integrations/lovable/index.ts` usa `@lovable.dev/cloud-auth-js` e cria a sessão no Supabase a partir dos tokens do Lovable.
+- `src/routes/auth.tsx` oferece login Google e login Lovable; ambos passam pelo serviço de autenticação do Lovable.
+- `src/integrations/supabase/client.ts` usa `@supabase/supabase-js` com armazenamento local/broker do preview.
+- `src/integrations/supabase/auth-attacher.ts` envia o access token como Bearer para server functions.
+- `src/integrations/supabase/auth-middleware.ts` valida o Bearer token com `auth.getClaims()`.
+- `src/hooks/use-auth.ts` e `src/routes/_authenticated/route.tsx` chamam `registrar_acesso()`; a função atual promove automaticamente a primeira conta a administradora.
+- `src/integrations/supabase/client.server.ts` contém um cliente com service-role. Ele deve permanecer exclusivamente no servidor e ser usado apenas quando indispensável.
+- `src/lib/racha.server.ts` executa leituras públicas usando a chave publicável e depende das políticas/RLS e das views existentes.
+
+## Arquitetura proposta
+
+1. Usar `@supabase/ssr` para criar um cliente de navegador e um cliente de servidor por requisição, com cookies PKCE.
+2. Usar Supabase Auth diretamente para login Google, com `signInWithOAuth({ provider: 'google' })`.
+3. Criar rota de callback que troca o código OAuth por sessão usando `exchangeCodeForSession`.
+4. Validar a identidade no servidor com `getClaims()`/ `getUser()`, sem confiar em dados editáveis de `user_metadata` para autorização.
+5. Atualizar o middleware das server functions para ler e validar a sessão do cookie; não aceitar IDs de usuário enviados pelo navegador como prova de identidade.
+6. Preservar as verificações de autorização no banco (RLS e funções), independentemente dos controles visuais nas rotas.
+7. Remover a dependência do broker de autenticação do preview Lovable e o botão de login Lovable após a migração estar validada.
+
+## Bloqueio de segurança: primeiro administrador
+
+A função atual `registrar_acesso()` concede papel de administrador à primeira conta que fizer login. Isso é inseguro em um sistema recém-migrado se o cadastro público estiver aberto.
+
+Antes de liberar autenticação pública:
+- criar o primeiro usuário administrador por procedimento controlado;
+- atribuir a role `admin` manualmente/por operação administrativa confiável;
+- alterar `registrar_acesso()` para apenas registrar perfil e retornar a role existente, sem autoelevação;
+- garantir que o cadastro público não possa criar ou alterar `user_roles` nem `perfis.nivel_acesso`.
+
+Não executar essa mudança até revisar a migração SQL completa e definir o procedimento de bootstrap do administrador.
+
+## Configuração externa necessária
+
+- No painel Supabase, habilitar Google em Authentication > Sign In / Providers e cadastrar as credenciais OAuth do Google.
+- Configurar as URLs de retorno autorizadas do Supabase e do Google para o domínio de produção e para o ambiente de desenvolvimento que será usado.
+- Configurar as variáveis de ambiente no host de deploy:
+  - `VITE_SUPABASE_URL`
+  - `VITE_SUPABASE_PUBLISHABLE_KEY`
+  - `SUPABASE_URL` (servidor, se o código mantiver essa variável)
+  - `SUPABASE_PUBLISHABLE_KEY` (servidor, se o código mantiver essa variável)
+  - `SUPABASE_SERVICE_ROLE_KEY` somente se houver operações server-side que realmente precisem de bypass de RLS; nunca expor ao navegador.
+- Não salvar valores secretos no GitHub. O repositório deve conter apenas placeholders em um eventual `.env.example`.
+
+## Verificações antes da liberação
+
+- Testar login Google, callback, refresh, logout e persistência de sessão após recarregar.
+- Testar usuário comum e administrador em rotas e server functions.
+- Confirmar que a primeira conta comum não recebe privilégios administrativos.
+- Confirmar RLS de jogadores, contatos/WhatsApp, pagamentos, partidas, estatísticas e Storage.
+- Executar build, lint e testes em ambiente local/CI.
+- Aplicar as migrações somente após revisão; o banco independente permanece sem tabelas até essa aprovação.
+
+## Estado
+
+Este documento registra o plano técnico. Nenhuma migração SQL foi aplicada ao projeto Supabase independente e nenhuma alteração foi feita no projeto original do Lovable.
