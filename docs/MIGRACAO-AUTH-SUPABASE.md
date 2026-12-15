@@ -61,3 +61,17 @@ Não executar essa mudança até revisar a migração SQL completa e definir o p
 ## Estado
 
 Este documento registra o plano técnico. Nenhuma migração SQL foi aplicada ao projeto Supabase independente e nenhuma alteração foi feita no projeto original do Lovable.
+
+
+## Achados adicionais na revisão das migrações SQL
+
+A leitura das migrações `0000` a `0003` encontrou pontos que precisam ser corrigidos ou decididos antes de aplicar qualquer SQL no projeto novo:
+
+1. **Bootstrap do administrador:** `registrar_acesso()` promove automaticamente a primeira conta autenticada. A migração final deve retirar essa autoelevação e o primeiro admin deve ser atribuído por procedimento controlado.
+2. **Abertura do período financeiro:** `abrir_periodo_financeiro()` é `SECURITY DEFINER` e tem `EXECUTE` concedido a `authenticated`, mas o corpo da função não verifica se o chamador é administrador. Como ignora RLS, um usuário comum pode chamar a função e criar as dez parcelas do ano para todos os jogadores. Corrigir com verificação explícita de admin no corpo e manter o menor conjunto de permissões possível.
+3. **Telefone/WhatsApp:** as políticas de `jogadores_contatos` permitem inserir, alterar e excluir somente ao admin. Isso precisa ser confrontado com o fluxo de cadastro próprio: se o jogador informa o próprio telefone no cadastro, a operação precisa ser autorizada com vínculo seguro ao próprio jogador, sem permitir que ele altere contatos de terceiros.
+4. **Funções privilegiadas:** revisar todas as funções `SECURITY DEFINER`, seus `search_path`, proprietário, grants e validação de identidade. Manter funções de gatilho sem execução direta por usuários quando isso for suficiente.
+5. **Views e dados privados:** as views de estatísticas usam `security_invoker = on`, o que é positivo para respeitar RLS. Ainda assim, verificar os grants e as políticas após aplicar o schema, sobretudo para dados privados de contato e pagamentos.
+6. **Storage:** as políticas de `storage.objects` definem leitura ampla para fotos e escrita por admin ou pelo usuário na própria pasta. Confirmar a criação/configuração do bucket `fotos-jogadores`, sua visibilidade real e se os caminhos gerados pelo frontend sempre começam pelo UID correto.
+
+Esses achados são uma revisão estática do SQL, não uma auditoria formal. Nenhuma dessas migrações foi aplicada no Supabase independente.
